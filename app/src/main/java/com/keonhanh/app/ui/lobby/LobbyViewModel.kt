@@ -9,6 +9,8 @@ import com.keonhanh.app.data.model.KeoStatus
 import com.keonhanh.app.data.model.Member
 import com.keonhanh.app.data.model.Message
 import com.keonhanh.app.data.model.MyRole
+import com.keonhanh.app.data.model.UserProfile
+import com.keonhanh.app.data.remote.Attendance
 import com.keonhanh.app.data.remote.KeoDoc
 import com.keonhanh.app.data.remote.MemberDoc
 import com.keonhanh.app.data.remote.MemberState
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -125,14 +128,14 @@ class LobbyViewModel(
         .asResult()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), replay = 1)
 
-    /** Điểm uy tín chủ kèo: đọc hồ sơ một lần khi biết hostId. */
+    /** Điểm uy tín chủ kèo: tính từ lịch sử các kèo đã kết thúc giống màn Hồ sơ. */
     private val hostTrust: Flow<Int?> = keo
         .map { it.getOrNull()?.hostId }
         .distinctUntilChanged()
         .transformLatest { hostId ->
-            // Phát null trước để màn hình hiện ngay; điểm uy tín hiện sau khi đọc xong hồ sơ chủ kèo
+            // Phát null trước để màn hình hiện ngay; điểm uy tín hiện sau khi tính xong
             emit(null)
-            if (hostId != null) emit(userRepository.getUserProfile(hostId).getOrNull()?.trustPercent)
+            if (hostId != null) emit(calculateHostTrust(hostId))
         }
 
     /** Tin mới nhất: chỉ nghe khi mình đã là thành viên, người ngoài không có quyền đọc chat. */
@@ -230,6 +233,49 @@ class LobbyViewModel(
         val end = doc.deadlineAt.toDate().time
         if (end <= start) return 100
         return ((now - start) * 100 / (end - start)).coerceIn(0, 100).toInt()
+    }
+
+    private suspend fun calculateHostTrust(hostId: String): Int? {
+        val profile = userRepository.getUserProfile(hostId).getOrNull()
+        return try {
+            val memberships = memberRepository.observeMyMemberships(hostId).first()
+            val myMembersMap = HashMap<String, MemberDoc>()
+            val joinedKeoIds = ArrayList<String>()
+
+            for (membership in memberships) {
+                if (membership.member.state == MemberState.JOINED) {
+                    myMembersMap[membership.keoId] = membership.member
+                    joinedKeoIds.add(membership.keoId)
+                }
+            }
+
+            val keoDocs = keoRepository.getKeos(joinedKeoIds)
+            val now = System.currentTimeMillis()
+            var committedCount = 0
+            var attendedCount = 0
+
+            for (doc in keoDocs) {
+                if (doc.effectiveStatus(now) == KeoStatus.ENDED) {
+                    committedCount++
+                    val myRow = myMembersMap[doc.id]
+                    val isCheckedIn = myRow != null &&
+                        (myRow.checkInAt != null || myRow.attendance == Attendance.PRESENT)
+                    if (isCheckedIn) {
+                        attendedCount++
+                    }
+                }
+            }
+
+            UserProfile(
+                attended = attendedCount,
+                committed = committedCount,
+                lateCancels = profile?.lateCancels ?: 0,
+            ).trustPercent
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            profile?.trustPercent
+        }
     }
 
     private suspend fun myDisplayName(): String =
