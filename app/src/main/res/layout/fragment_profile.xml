@@ -19,12 +19,30 @@
         android:orientation="vertical"
         android:padding="@dimen/space_16">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- Tiêu đề + nút chuông: mở cài đặt thông báo của Android cho KèoNhanh -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_8"
-            android:text="@string/profile_title"
-            android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/profile_title"
+                android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_notification_settings"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/profile_notification_settings"
+                android:tooltipText="@string/profile_notification_settings"
+                app:icon="@drawable/ic_notifications_24" />
+        </LinearLayout>
 
         <!-- Avatar chữ cái đầu (không upload ảnh vì gói Spark không có Storage) + tên + email -->
         <com.google.android.material.card.MaterialCardView
@@ -267,43 +285,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
-
-                <LinearLayout
-                    android:id="@+id/row_places"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/button_height"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/space_16">
-
-                    <ImageView
-                        android:layout_width="@dimen/icon_md"
-                        android:layout_height="@dimen/icon_md"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_notifications_24" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_16"
-                        android:layout_weight="1"
-                        android:text="@string/profile_menu"
-                        android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-                    <ImageView
-                        android:layout_width="@dimen/icon_md"
-                        android:layout_height="@dimen/icon_md"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_chevron_right_24" />
-                </LinearLayout>
-
-                <com.google.android.material.divider.MaterialDivider
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/space_16"
-                    app:dividerColor="?attr/colorOutline" />
 
                 <LinearLayout
                     android:id="@+id/row_history"
