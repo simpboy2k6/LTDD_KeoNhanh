@@ -289,7 +289,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/space_16"
                         android:layout_weight="1"
-                        android:text="@string/profile_menu_places"
+                        android:text="@string/profile_menu"
                         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                     <ImageView
