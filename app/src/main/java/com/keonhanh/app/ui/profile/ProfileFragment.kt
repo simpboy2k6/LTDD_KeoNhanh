@@ -1,7 +1,11 @@
 package com.keonhanh.app.ui.profile
 
 import android.R.attr.cursorVisible
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.Toast
 import androidx.fragment.app.Fragment
@@ -15,7 +19,6 @@ import com.keonhanh.app.R
 import com.keonhanh.app.data.sample.SampleData
 import com.keonhanh.app.databinding.FragmentProfileBinding
 import com.keonhanh.app.util.bindAvatar
-import com.keonhanh.app.util.showComingSoon
 import kotlinx.coroutines.launch
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
@@ -131,7 +134,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             }
         }
 
-        binding.rowPlaces.setOnClickListener { it.showComingSoon() } // S14, P1
+        binding.btnNotificationSettings.setOnClickListener { openNotificationSettings() }
         binding.rowHistory.setOnClickListener {
             findNavController().navigate(R.id.action_profile_to_keoHistory)
         }
@@ -147,5 +150,22 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    /**
+     * Mở trang Thông báo của KèoNhanh trong Cài đặt Android.
+     * Ở đó người dùng bật, tắt từng loại: Hoạt động kèo, Tin nhắn, Nhắc giờ kèo (3 kênh tạo trong NotificationHelper).
+     * Android 13+: người đã từ chối quyền thông báo cũng bật lại được ở trang này.
+     */
+    private fun openNotificationSettings() {
+        val packageName = requireContext().packageName
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            // Vài máy tùy biến không có trang này: mở trang Thông tin ứng dụng thay thế
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
     }
 }
