@@ -23,19 +23,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/keos/$(keoId);
     }
 
-    function userPath(uid) {
-      return /databases/$(database)/documents/users/$(uid);
-    }
-
-    function meetsMinTrust(keoId, uid) {
-      let minTrust = keoBefore(keoId).minTrust;
-      return minTrust == null || (
-        exists(userPath(uid))
-        && (get(userPath(uid)).data.attended + 4) * 100
-          >= minTrust * (get(userPath(uid)).data.committed + 2 * get(userPath(uid)).data.lateCancels + 5)
-      );
-    }
-
     function memberPath(keoId, uid) {
       return /databases/$(database)/documents/keos/$(keoId)/members/$(uid);
     }
@@ -154,14 +141,14 @@ service cloud.firestore {
           && keoAfter(keoId).hostId == uid;
 
         // Người chơi tự vào: chỉ tạo document của chính mình, role MEMBER, trước hạn chốt.
-        // JOINED (kèo không có ngưỡng hoặc đủ uy tín) thì phải tăng memberCount cùng lúc; REQUESTED (Xin vào) thì không.
+        // JOINED (kèo không có ngưỡng) thì phải tăng memberCount cùng lúc; REQUESTED (Xin vào) thì không.
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.uid == uid
           && request.resource.data.role == 'MEMBER'
           && beforeDeadline(keoId)
           && (
             (request.resource.data.state == 'JOINED'
-              && meetsMinTrust(keoId, uid)
+              && keoBefore(keoId).minTrust == null
               && keoAfter(keoId).memberCount == keoBefore(keoId).memberCount + 1)
             || (request.resource.data.state == 'REQUESTED'
               && keoAfter(keoId).memberCount == keoBefore(keoId).memberCount)
