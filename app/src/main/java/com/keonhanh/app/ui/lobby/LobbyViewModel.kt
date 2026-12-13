@@ -79,8 +79,6 @@ data class LobbyUi(
     val canOpenChat: Boolean,
     /** Người đang xin vào; chỉ chủ kèo thấy. */
     val pendingRequests: List<Member>,
-    /** Điểm uy tín của bản thân; dùng để xét vào thẳng hay phải xin vào khi kèo có ngưỡng. */
-    val myTrust: Int? = null,
     /** Giờ check-in thực tế của mình (ví dụ "16:52"); null nếu chưa check-in. */
     val checkInTime: String? = null,
     /** Khoảng cách tới điểm hẹn lúc mình check-in (mét); null nếu chưa check-in. */
@@ -139,13 +137,6 @@ class LobbyViewModel(
             if (hostId != null) emit(calculateUserTrust(hostId, userRepository, memberRepository, keoRepository))
         }
 
-    /** Điểm uy tín của chính mình để quyết định vào thẳng hay phải xin vào. */
-    private val myTrust: Flow<Int?> = flow {
-        emit(null)
-        val uid = myUid
-        if (uid != null) emit(calculateUserTrust(uid, userRepository, memberRepository, keoRepository))
-    }
-
     /** Điểm uy tín của từng người đang xin vào để chủ kèo xem trước khi duyệt. */
     private val requestTrusts: Flow<Map<String, Int>> = members
         .map { result ->
@@ -184,8 +175,8 @@ class LobbyViewModel(
         }
     }
 
-    private val trustBundle = combine(hostTrust, myTrust, requestTrusts) { host, me, requests ->
-        Triple(host, me, requests)
+    private val trustBundle = combine(hostTrust, requestTrusts) { host, requests ->
+        host to requests
     }
 
     val state: StateFlow<UiState<LobbyUi>> =
@@ -200,8 +191,7 @@ class LobbyViewModel(
                         doc = keoDoc,
                         members = membersResult.getOrNull().orEmpty(),
                         trust = trusts.first,
-                        myTrust = trusts.second,
-                        requestTrusts = trusts.third,
+                        requestTrusts = trusts.second,
                         latest = latest,
                         now = now,
                     ),
@@ -226,7 +216,7 @@ class LobbyViewModel(
         val ui = (state.value as? UiState.Success)?.data ?: return
         when (ui.primaryAction) {
             PrimaryAction.JOIN -> runAction(R.string.lobby_joined) { uid ->
-                memberRepository.join(keoId, uid, myDisplayName(), ui.myTrust)
+                memberRepository.join(keoId, uid, myDisplayName())
             }
             PrimaryAction.REQUEST_JOIN -> runAction(R.string.lobby_requested) { uid ->
                 memberRepository.requestJoin(keoId, uid, myDisplayName())
@@ -251,7 +241,6 @@ class LobbyViewModel(
         doc: KeoDoc,
         members: List<MemberDoc>,
         trust: Int?,
-        myTrust: Int?,
         requestTrusts: Map<String, Int>,
         latest: MessageDoc?,
         now: Long,
@@ -262,7 +251,7 @@ class LobbyViewModel(
         return LobbyUi(
             keo = keo,
             myState = myState,
-            primaryAction = primaryActionFor(keo, myState, myTrust),
+            primaryAction = primaryActionFor(keo, myState),
             hostTrust = trust,
             deadlineProgress = deadlineProgress(doc, now),
             latestMessage = latest?.toMessage(myUid),
@@ -274,7 +263,6 @@ class LobbyViewModel(
             } else {
                 emptyList()
             },
-            myTrust = myTrust,
             checkInTime = myMember?.checkInAt?.let { formatClock(it) },
             checkInDistanceM = myMember?.checkInDistanceM,
         )
@@ -330,13 +318,13 @@ class LobbyViewModel(
  * Bảng nút: trạng thái kèo (hàng) × vai trò của mình (cột).
  * Hàm thuần (không đụng Firestore, không đụng View) nên có unit test riêng: PrimaryActionTest.
  */
-internal fun primaryActionFor(keo: Keo, myState: MemberState?, myTrust: Int? = null): PrimaryAction = when (keo.status) {
+internal fun primaryActionFor(keo: Keo, myState: MemberState?): PrimaryAction = when (keo.status) {
     KeoStatus.OPEN, KeoStatus.FULL -> when {
         keo.myRole == MyRole.HOST -> PrimaryAction.CANCEL_KEO
         keo.myRole == MyRole.MEMBER -> PrimaryAction.LEAVE
         myState == MemberState.REQUESTED -> PrimaryAction.CANCEL_REQUEST
         keo.status == KeoStatus.FULL -> PrimaryAction.FULL
-        keo.minTrust != null && (myTrust == null || myTrust < keo.minTrust) -> PrimaryAction.REQUEST_JOIN
+        keo.minTrust != null -> PrimaryAction.REQUEST_JOIN
         else -> PrimaryAction.JOIN
     }
     KeoStatus.LOCKED -> when (keo.myRole) {
