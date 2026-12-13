@@ -13,6 +13,8 @@ import com.keonhanh.app.data.remote.Membership
 import com.keonhanh.app.data.repository.ChatRepository
 import com.keonhanh.app.data.repository.KeoRepository
 import com.keonhanh.app.data.repository.MemberRepository
+import com.keonhanh.app.data.repository.UserRepository
+import com.keonhanh.app.data.repository.calculateUserTrust
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
@@ -42,6 +44,7 @@ class InAppNotifier(
     private val memberRepository: MemberRepository,
     private val keoRepository: KeoRepository,
     private val chatRepository: ChatRepository,
+    private val userRepository: UserRepository,
 ) {
     private val keoCache = mutableMapOf<String, KeoDoc>()
 
@@ -111,7 +114,10 @@ class InAppNotifier(
                 requests
                     .filter { r -> if (previous != null) r.uid !in previous else r.joinedMillis() > since }
                     .filterNot { VisibleScreen.isShowing(R.id.lobbyFragment, keoId) }
-                    .forEach { NotificationHelper.notifyJoinRequest(context, keoId, titleOf(keoId), it.displayName) }
+                    .forEach { requester ->
+                        val trust = calculateUserTrust(requester.uid, userRepository, memberRepository, keoRepository)
+                        NotificationHelper.notifyJoinRequest(context, keoId, titleOf(keoId), requester.displayName, trust)
+                    }
                 known = requests.map { it.uid }.toSet()
             }
     }

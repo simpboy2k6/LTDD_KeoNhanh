@@ -63,15 +63,24 @@ object NotificationHelper {
 
     // ---------- 4 loại thông báo ----------
 
-    /** Chủ kèo: có người bấm "Xin vào". */
-    fun notifyJoinRequest(context: Context, keoId: String, keoTitle: String, requesterName: String) = show(
-        context,
-        id = idFor("request", keoId, requesterName),
-        channel = CHANNEL_KEO,
-        title = context.getString(R.string.notif_request_title),
-        text = context.getString(R.string.notif_request_text, requesterName, keoTitle),
-        keoId = keoId,
-    )
+    /** Chủ kèo: có người bấm "Xin vào", kèm điểm uy tín nếu có. */
+    fun notifyJoinRequest(
+        context: Context,
+        keoId: String,
+        keoTitle: String,
+        requesterName: String,
+        requesterTrust: Int? = null,
+    ) {
+        val requesterDisplay = if (requesterTrust != null) "$requesterName ($requesterTrust%)" else requesterName
+        show(
+            context,
+            id = idFor("request", keoId, requesterName),
+            channel = CHANNEL_KEO,
+            title = context.getString(R.string.notif_request_title),
+            text = context.getString(R.string.notif_request_text, requesterDisplay, keoTitle),
+            keoId = keoId,
+        )
+    }
 
     /** Người xin vào: chủ kèo đã duyệt. */
     fun notifyApproved(context: Context, keoId: String, keoTitle: String) = show(

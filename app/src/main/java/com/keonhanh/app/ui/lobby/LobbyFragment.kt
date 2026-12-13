@@ -266,9 +266,12 @@ class LobbyFragment : Fragment(R.layout.fragment_lobby) {
     /** Chủ kèo duyệt người xin vào: tạm dùng hộp thoại thay cho màn S08 (P1). */
     private fun showRequests(requests: List<Member>) {
         if (requests.isEmpty()) return
+        val labels = requests.map { member ->
+            if (member.trustPercent != null) "${member.name} (${member.trustPercent}%)" else member.name
+        }.toTypedArray()
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.dialog_requests_title)
-            .setItems(requests.map { it.name }.toTypedArray()) { _, which -> showRequest(requests[which]) }
+            .setItems(labels) { _, which -> showRequest(requests[which]) }
             .setNegativeButton(R.string.action_close, null)
             .show()
     }
