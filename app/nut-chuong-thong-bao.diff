@@ -1,0 +1,151 @@
+diff --git a/app/src/main/java/com/keonhanh/app/ui/profile/ProfileFragment.kt b/app/src/main/java/com/keonhanh/app/ui/profile/ProfileFragment.kt
+index 265f509..d8d6a1f 100644
+--- a/app/src/main/java/com/keonhanh/app/ui/profile/ProfileFragment.kt
++++ b/app/src/main/java/com/keonhanh/app/ui/profile/ProfileFragment.kt
+@@ -1,7 +1,11 @@
+ package com.keonhanh.app.ui.profile
+ 
+ import android.R.attr.cursorVisible
++import android.content.ActivityNotFoundException
++import android.content.Intent
++import android.net.Uri
+ import android.os.Bundle
++import android.provider.Settings
+ import android.view.View
+ import android.widget.Toast
+ import androidx.fragment.app.Fragment
+@@ -15,7 +19,6 @@ import com.keonhanh.app.R
+ import com.keonhanh.app.data.sample.SampleData
+ import com.keonhanh.app.databinding.FragmentProfileBinding
+ import com.keonhanh.app.util.bindAvatar
+-import com.keonhanh.app.util.showComingSoon
+ import kotlinx.coroutines.launch
+ import android.content.Context
+ import android.view.inputmethod.InputMethodManager
+@@ -131,7 +134,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
+             }
+         }
+ 
+-        binding.rowPlaces.setOnClickListener { it.showComingSoon() } // S14, P1
++        binding.btnNotificationSettings.setOnClickListener { openNotificationSettings() }
+         binding.rowHistory.setOnClickListener {
+             findNavController().navigate(R.id.action_profile_to_keoHistory)
+         }
+@@ -148,4 +151,21 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
+         super.onDestroyView()
+         _binding = null
+     }
++
++    /**
++     * Mở trang Thông báo của KèoNhanh trong Cài đặt Android.
++     * Ở đó người dùng bật, tắt từng loại: Hoạt động kèo, Tin nhắn, Nhắc giờ kèo (3 kênh tạo trong NotificationHelper).
++     * Android 13+: người đã từ chối quyền thông báo cũng bật lại được ở trang này.
++     */
++    private fun openNotificationSettings() {
++        val packageName = requireContext().packageName
++        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
++            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
++        try {
++            startActivity(intent)
++        } catch (e: ActivityNotFoundException) {
++            // Vài máy tùy biến không có trang này: mở trang Thông tin ứng dụng thay thế
++            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
++        }
++    }
+ }
+diff --git a/app/src/main/res/layout/fragment_profile.xml b/app/src/main/res/layout/fragment_profile.xml
+index f15eae0..aba842c 100644
+--- a/app/src/main/res/layout/fragment_profile.xml
++++ b/app/src/main/res/layout/fragment_profile.xml
+@@ -19,12 +19,30 @@
+         android:orientation="vertical"
+         android:padding="@dimen/space_16">
+ 
+-        <TextView
+-            android:layout_width="wrap_content"
++        <!-- Tiêu đề + nút chuông: mở cài đặt thông báo của Android cho KèoNhanh -->
++        <LinearLayout
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:layout_marginTop="@dimen/space_8"
+-            android:text="@string/profile_title"
+-            android:textAppearance="?attr/textAppearanceHeadlineSmall" />
++            android:gravity="center_vertical"
++            android:orientation="horizontal">
++
++            <TextView
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:text="@string/profile_title"
++                android:textAppearance="?attr/textAppearanceHeadlineSmall" />
++
++            <com.google.android.material.button.MaterialButton
++                android:id="@+id/btn_notification_settings"
++                style="@style/Widget.Material3.Button.IconButton"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:contentDescription="@string/profile_notification_settings"
++                android:tooltipText="@string/profile_notification_settings"
++                app:icon="@drawable/ic_notifications_24" />
++        </LinearLayout>
+ 
+         <!-- Avatar chữ cái đầu (không upload ảnh vì gói Spark không có Storage) + tên + email -->
+         <com.google.android.material.card.MaterialCardView
+@@ -268,43 +286,6 @@
+                 android:layout_height="wrap_content"
+                 android:orientation="vertical">
+ 
+-                <LinearLayout
+-                    android:id="@+id/row_places"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:background="?attr/selectableItemBackground"
+-                    android:gravity="center_vertical"
+-                    android:minHeight="@dimen/button_height"
+-                    android:orientation="horizontal"
+-                    android:paddingHorizontal="@dimen/space_16">
+-
+-                    <ImageView
+-                        android:layout_width="@dimen/icon_md"
+-                        android:layout_height="@dimen/icon_md"
+-                        android:importantForAccessibility="no"
+-                        android:src="@drawable/ic_notifications_24" />
+-
+-                    <TextView
+-                        android:layout_width="0dp"
+-                        android:layout_height="wrap_content"
+-                        android:layout_marginStart="@dimen/space_16"
+-                        android:layout_weight="1"
+-                        android:text="@string/profile_menu_places"
+-                        android:textAppearance="?attr/textAppearanceBodyLarge" />
+-
+-                    <ImageView
+-                        android:layout_width="@dimen/icon_md"
+-                        android:layout_height="@dimen/icon_md"
+-                        android:importantForAccessibility="no"
+-                        android:src="@drawable/ic_chevron_right_24" />
+-                </LinearLayout>
+-
+-                <com.google.android.material.divider.MaterialDivider
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:layout_marginStart="@dimen/space_16"
+-                    app:dividerColor="?attr/colorOutline" />
+-
+                 <LinearLayout
+                     android:id="@+id/row_history"
+                     android:layout_width="match_parent"
+diff --git a/app/src/main/res/values/strings_auth.xml b/app/src/main/res/values/strings_auth.xml
+index 5185d84..826ae9d 100644
+--- a/app/src/main/res/values/strings_auth.xml
++++ b/app/src/main/res/values/strings_auth.xml
+@@ -38,7 +38,7 @@
+     <string name="profile_stat_attended">Đã đến</string>
+     <string name="profile_stat_no_show">Bùng kèo</string>
+     <string name="profile_stat_hosted">Làm chủ</string>
+-    <string name="profile_menu_places">Vị trí quan tâm và thông báo</string>
++    <string name="profile_notification_settings">Cài đặt thông báo</string>
+     <string name="profile_menu_history">Lịch sử kèo</string>
+     <string name="profile_logout">Đăng xuất</string>
+     <string name="error_name_length">Tên phải từ 2 đến 40 ký tự</string>
