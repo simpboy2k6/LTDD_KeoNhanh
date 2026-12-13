@@ -14,7 +14,9 @@ class PrimaryActionTest {
     @Test
     fun `dang mo - nguoi ngoai tham gia hoac xin vao`() {
         assertEquals(PrimaryAction.JOIN, action(KeoStatus.OPEN, MyRole.NONE))
-        assertEquals(PrimaryAction.REQUEST_JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70))
+        assertEquals(PrimaryAction.REQUEST_JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 65))
+        assertEquals(PrimaryAction.JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 70))
+        assertEquals(PrimaryAction.JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 85))
     }
 
     @Test
@@ -55,7 +57,13 @@ class PrimaryActionTest {
         }
     }
 
-    private fun action(status: KeoStatus, role: MyRole, minTrust: Int? = null, myState: MemberState? = null) =
+    private fun action(
+        status: KeoStatus,
+        role: MyRole,
+        minTrust: Int? = null,
+        myState: MemberState? = null,
+        myTrust: Int? = null,
+    ) =
         primaryActionFor(
             Keo(
                 id = "keo1", title = "Đá bóng", sport = Sport.SOCCER, place = "Sân", distanceKm = 0.0, time = "",
@@ -63,5 +71,6 @@ class PrimaryActionTest {
                 minTrust = minTrust, inviteCode = "BD7K2Q", status = status, myRole = role,
             ),
             myState,
+            myTrust,
         )
 }

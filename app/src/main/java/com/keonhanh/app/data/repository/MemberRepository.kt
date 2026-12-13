@@ -38,8 +38,8 @@ interface MemberRepository {
     /** S17: mọi kèo mình đang ở trong (mỗi dòng kèm keoId), cập nhật realtime. */
     fun observeMyMemberships(uid: String): Flow<List<Membership>>
 
-    /** S15 "Tham gia kèo": kèo không đặt ngưỡng uy tín, còn chỗ, chưa tới hạn chốt. */
-    suspend fun join(keoId: String, uid: String, displayName: String)
+    /** S15 "Tham gia kèo": kèo không đặt ngưỡng uy tín (hoặc đủ uy tín), còn chỗ, chưa tới hạn chốt. */
+    suspend fun join(keoId: String, uid: String, displayName: String, userTrust: Int? = null)
 
     /** S15 "Xin vào": kèo có ngưỡng uy tín; tạo yêu cầu chờ chủ kèo duyệt, chưa tính vào số người. */
     suspend fun requestJoin(keoId: String, uid: String, displayName: String)
@@ -99,11 +99,13 @@ class FirestoreMemberRepository(
                 }
             }
 
-    override suspend fun join(keoId: String, uid: String, displayName: String) {
+    override suspend fun join(keoId: String, uid: String, displayName: String, userTrust: Int?) {
         firestore.runTransaction { tx ->
             val keo = tx.readKeo(keoId)
             if (tx.get(memberRef(keoId, uid)).exists()) throw AppException(R.string.error_already_member)
-            if (keo.minTrust != null) throw AppException(R.string.error_need_request)
+            if (keo.minTrust != null && (userTrust == null || userTrust < keo.minTrust)) {
+                throw AppException(R.string.error_need_request)
+            }
             requireJoinable(keo)
 
             tx.set(memberRef(keoId, uid), newMemberMap(uid, displayName, MemberRole.MEMBER, MemberState.JOINED))

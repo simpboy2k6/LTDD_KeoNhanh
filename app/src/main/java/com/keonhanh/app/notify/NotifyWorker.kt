@@ -12,6 +12,7 @@ import com.keonhanh.app.KeoNhanhApp
 import com.keonhanh.app.data.model.KeoStatus
 import com.keonhanh.app.data.remote.MemberRole
 import com.keonhanh.app.data.remote.MemberState
+import com.keonhanh.app.data.repository.calculateUserTrust
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,11 +56,25 @@ class NotifyWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 ) {
                     NotificationHelper.notifyApproved(applicationContext, keo.id, keo.title)
                 }
-                // Chủ kèo: yêu cầu xin vào mới
+                // Chủ kèo: yêu cầu xin vào mới (kèm điểm uy tín)
                 if (m.member.role == MemberRole.HOST) {
                     container.memberRepository.getMembers(keo.id)
                         .filter { it.state == MemberState.REQUESTED && (it.joinedAt?.toDate()?.time ?: 0L) > since }
-                        .forEach { NotificationHelper.notifyJoinRequest(applicationContext, keo.id, keo.title, it.displayName) }
+                        .forEach { requester ->
+                            val trust = calculateUserTrust(
+                                requester.uid,
+                                container.userRepository,
+                                container.memberRepository,
+                                container.keoRepository,
+                            )
+                            NotificationHelper.notifyJoinRequest(
+                                applicationContext,
+                                keo.id,
+                                keo.title,
+                                requester.displayName,
+                                trust,
+                            )
+                        }
                 }
                 // Tin nhắn mới của người khác: gộp thành một thông báo mỗi kèo
                 val messages = container.chatRepository.getMessagesSince(keo.id, since).filter { it.senderId != uid }

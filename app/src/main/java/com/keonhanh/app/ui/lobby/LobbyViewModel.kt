@@ -9,8 +9,6 @@ import com.keonhanh.app.data.model.KeoStatus
 import com.keonhanh.app.data.model.Member
 import com.keonhanh.app.data.model.Message
 import com.keonhanh.app.data.model.MyRole
-import com.keonhanh.app.data.model.UserProfile
-import com.keonhanh.app.data.remote.Attendance
 import com.keonhanh.app.data.remote.KeoDoc
 import com.keonhanh.app.data.remote.MemberDoc
 import com.keonhanh.app.data.remote.MemberState
@@ -23,6 +21,7 @@ import com.keonhanh.app.data.repository.ChatRepository
 import com.keonhanh.app.data.repository.KeoRepository
 import com.keonhanh.app.data.repository.MemberRepository
 import com.keonhanh.app.data.repository.UserRepository
+import com.keonhanh.app.data.repository.calculateUserTrust
 import com.keonhanh.app.ui.common.UiState
 import com.keonhanh.app.ui.common.UiText
 import com.keonhanh.app.ui.common.resolveMyName
@@ -80,6 +79,8 @@ data class LobbyUi(
     val canOpenChat: Boolean,
     /** Người đang xin vào; chỉ chủ kèo thấy. */
     val pendingRequests: List<Member>,
+    /** Điểm uy tín của bản thân; dùng để xét vào thẳng hay phải xin vào khi kèo có ngưỡng. */
+    val myTrust: Int? = null,
     /** Giờ check-in thực tế của mình (ví dụ "16:52"); null nếu chưa check-in. */
     val checkInTime: String? = null,
     /** Khoảng cách tới điểm hẹn lúc mình check-in (mét); null nếu chưa check-in. */
@@ -135,7 +136,36 @@ class LobbyViewModel(
         .transformLatest { hostId ->
             // Phát null trước để màn hình hiện ngay; điểm uy tín hiện sau khi tính xong
             emit(null)
-            if (hostId != null) emit(calculateHostTrust(hostId))
+            if (hostId != null) emit(calculateUserTrust(hostId, userRepository, memberRepository, keoRepository))
+        }
+
+    /** Điểm uy tín của chính mình để quyết định vào thẳng hay phải xin vào. */
+    private val myTrust: Flow<Int?> = flow {
+        emit(null)
+        val uid = myUid
+        if (uid != null) emit(calculateUserTrust(uid, userRepository, memberRepository, keoRepository))
+    }
+
+    /** Điểm uy tín của từng người đang xin vào để chủ kèo xem trước khi duyệt. */
+    private val requestTrusts: Flow<Map<String, Int>> = members
+        .map { result ->
+            result.getOrNull().orEmpty()
+                .filter { it.state == MemberState.REQUESTED }
+                .map { it.uid }
+                .distinct()
+        }
+        .distinctUntilChanged()
+        .transformLatest { uids ->
+            emit(emptyMap())
+            if (uids.isNotEmpty()) {
+                val map = HashMap<String, Int>()
+                for (uid in uids) {
+                    calculateUserTrust(uid, userRepository, memberRepository, keoRepository)?.let {
+                        map[uid] = it
+                    }
+                }
+                emit(map)
+            }
         }
 
     /** Tin mới nhất: chỉ nghe khi mình đã là thành viên, người ngoài không có quyền đọc chat. */
@@ -154,14 +184,28 @@ class LobbyViewModel(
         }
     }
 
+    private val trustBundle = combine(hostTrust, myTrust, requestTrusts) { host, me, requests ->
+        Triple(host, me, requests)
+    }
+
     val state: StateFlow<UiState<LobbyUi>> =
-        combine(keo, members, hostTrust, latestMessage, clock) { keoResult, membersResult, trust, latest, now ->
+        combine(keo, members, trustBundle, latestMessage, clock) { keoResult, membersResult, trusts, latest, now ->
             val error = keoResult.exceptionOrNull() ?: membersResult.exceptionOrNull()
             val keoDoc = keoResult.getOrNull()
             when {
                 error != null -> UiState.Error(error.toUiText())
                 keoDoc == null -> UiState.Error(UiText.Res(R.string.error_keo_not_found))
-                else -> UiState.Success(buildUi(keoDoc, membersResult.getOrNull().orEmpty(), trust, latest, now))
+                else -> UiState.Success(
+                    buildUi(
+                        doc = keoDoc,
+                        members = membersResult.getOrNull().orEmpty(),
+                        trust = trusts.first,
+                        myTrust = trusts.second,
+                        requestTrusts = trusts.third,
+                        latest = latest,
+                        now = now,
+                    ),
+                )
             }
         }
             .catch { emit(UiState.Error(it.toUiText())) }
@@ -182,7 +226,7 @@ class LobbyViewModel(
         val ui = (state.value as? UiState.Success)?.data ?: return
         when (ui.primaryAction) {
             PrimaryAction.JOIN -> runAction(R.string.lobby_joined) { uid ->
-                memberRepository.join(keoId, uid, myDisplayName())
+                memberRepository.join(keoId, uid, myDisplayName(), ui.myTrust)
             }
             PrimaryAction.REQUEST_JOIN -> runAction(R.string.lobby_requested) { uid ->
                 memberRepository.requestJoin(keoId, uid, myDisplayName())
@@ -203,23 +247,34 @@ class LobbyViewModel(
     /** Chủ kèo từ chối người xin vào. */
     fun reject(uid: String) = runAction(R.string.lobby_rejected) { memberRepository.reject(keoId, uid) }
 
-    private fun buildUi(doc: KeoDoc, members: List<MemberDoc>, trust: Int?, latest: MessageDoc?, now: Long): LobbyUi {
+    private fun buildUi(
+        doc: KeoDoc,
+        members: List<MemberDoc>,
+        trust: Int?,
+        myTrust: Int?,
+        requestTrusts: Map<String, Int>,
+        latest: MessageDoc?,
+        now: Long,
+    ): LobbyUi {
         val keo = doc.toKeo(members, myUid, trust, nowMillis = now)
         val myMember = members.firstOrNull { it.uid == myUid }
         val myState = myMember?.state
         return LobbyUi(
             keo = keo,
             myState = myState,
-            primaryAction = primaryActionFor(keo, myState),
+            primaryAction = primaryActionFor(keo, myState, myTrust),
             hostTrust = trust,
             deadlineProgress = deadlineProgress(doc, now),
             latestMessage = latest?.toMessage(myUid),
             canOpenChat = keo.myRole != MyRole.NONE,
             pendingRequests = if (keo.myRole == MyRole.HOST) {
-                members.filter { it.state == MemberState.REQUESTED }.map { Member(it.uid, it.displayName) }
+                members
+                    .filter { it.state == MemberState.REQUESTED }
+                    .map { Member(it.uid, it.displayName, trustPercent = requestTrusts[it.uid]) }
             } else {
                 emptyList()
             },
+            myTrust = myTrust,
             checkInTime = myMember?.checkInAt?.let { formatClock(it) },
             checkInDistanceM = myMember?.checkInDistanceM,
         )
@@ -233,49 +288,6 @@ class LobbyViewModel(
         val end = doc.deadlineAt.toDate().time
         if (end <= start) return 100
         return ((now - start) * 100 / (end - start)).coerceIn(0, 100).toInt()
-    }
-
-    private suspend fun calculateHostTrust(hostId: String): Int? {
-        val profile = userRepository.getUserProfile(hostId).getOrNull()
-        return try {
-            val memberships = memberRepository.observeMyMemberships(hostId).first()
-            val myMembersMap = HashMap<String, MemberDoc>()
-            val joinedKeoIds = ArrayList<String>()
-
-            for (membership in memberships) {
-                if (membership.member.state == MemberState.JOINED) {
-                    myMembersMap[membership.keoId] = membership.member
-                    joinedKeoIds.add(membership.keoId)
-                }
-            }
-
-            val keoDocs = keoRepository.getKeos(joinedKeoIds)
-            val now = System.currentTimeMillis()
-            var committedCount = 0
-            var attendedCount = 0
-
-            for (doc in keoDocs) {
-                if (doc.effectiveStatus(now) == KeoStatus.ENDED) {
-                    committedCount++
-                    val myRow = myMembersMap[doc.id]
-                    val isCheckedIn = myRow != null &&
-                        (myRow.checkInAt != null || myRow.attendance == Attendance.PRESENT)
-                    if (isCheckedIn) {
-                        attendedCount++
-                    }
-                }
-            }
-
-            UserProfile(
-                attended = attendedCount,
-                committed = committedCount,
-                lateCancels = profile?.lateCancels ?: 0,
-            ).trustPercent
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            profile?.trustPercent
-        }
     }
 
     private suspend fun myDisplayName(): String =
@@ -318,13 +330,13 @@ class LobbyViewModel(
  * Bảng nút: trạng thái kèo (hàng) × vai trò của mình (cột).
  * Hàm thuần (không đụng Firestore, không đụng View) nên có unit test riêng: PrimaryActionTest.
  */
-internal fun primaryActionFor(keo: Keo, myState: MemberState?): PrimaryAction = when (keo.status) {
+internal fun primaryActionFor(keo: Keo, myState: MemberState?, myTrust: Int? = null): PrimaryAction = when (keo.status) {
     KeoStatus.OPEN, KeoStatus.FULL -> when {
         keo.myRole == MyRole.HOST -> PrimaryAction.CANCEL_KEO
         keo.myRole == MyRole.MEMBER -> PrimaryAction.LEAVE
         myState == MemberState.REQUESTED -> PrimaryAction.CANCEL_REQUEST
         keo.status == KeoStatus.FULL -> PrimaryAction.FULL
-        keo.minTrust != null -> PrimaryAction.REQUEST_JOIN
+        keo.minTrust != null && (myTrust == null || myTrust < keo.minTrust) -> PrimaryAction.REQUEST_JOIN
         else -> PrimaryAction.JOIN
     }
     KeoStatus.LOCKED -> when (keo.myRole) {

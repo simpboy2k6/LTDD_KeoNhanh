@@ -159,6 +159,7 @@ class MainActivity : AppCompatActivity() {
             container.memberRepository,
             container.keoRepository,
             container.chatRepository,
+            container.userRepository,
         )
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
