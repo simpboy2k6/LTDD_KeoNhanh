@@ -1,6 +1,9 @@
 package com.keonhanh.app.ui.lobby
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,7 +111,9 @@ class LobbyFragment : Fragment(R.layout.fragment_lobby) {
         binding.cardChatPreview.setOnClickListener(openChat)
         binding.btnChat.setOnClickListener(openChat)
         binding.btnPrimary.setOnClickListener { onPrimaryClick(it) }
-        binding.checkin.btnCheckinSecondary.setOnClickListener { measureLocationAndCheckIn() }
+        binding.checkin.btnCheckinSecondary.setOnClickListener {
+            if (checkInState is CheckInState.TooFar) openMeetingPointInMaps() else measureLocationAndCheckIn()
+        }
 
         collectWhenStarted(viewModel.state) { render(it) }
         collectWhenStarted(viewModel.busy) { busy ->
@@ -309,6 +314,22 @@ class LobbyFragment : Fragment(R.layout.fragment_lobby) {
                 )
             }
             else -> measureLocationAndCheckIn()
+        }
+    }
+    private fun openMeetingPointInMaps() {
+        val keo = lastUi?.keo ?: return
+        val point = "${keo.lat},${keo.lng}"
+        val geo = Uri.parse("geo:$point?q=$point(${Uri.encode(keo.place)})")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, geo))
+        } catch (e: ActivityNotFoundException) {
+            // Máy không có app bản đồ: mở Google Maps trên trình duyệt
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/maps/search/?api=1&query=$point")))
+            } catch (e2: ActivityNotFoundException) {
+                showMessage(getString(R.string.error_network)) // hoặc thêm chuỗi "Không có ứng dụng bản đồ"
+            }
         }
     }
     private fun measureLocationAndCheckIn() {
