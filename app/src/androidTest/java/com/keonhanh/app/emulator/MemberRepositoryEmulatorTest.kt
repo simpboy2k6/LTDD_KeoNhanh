@@ -6,6 +6,7 @@ import com.keonhanh.app.R
 import com.keonhanh.app.data.remote.FirestorePaths
 import com.keonhanh.app.data.remote.MemberFields
 import com.keonhanh.app.data.remote.MemberState
+import com.keonhanh.app.data.repository.AppException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -83,6 +84,10 @@ class MemberRepositoryEmulatorTest {
             }
 
             assertEquals("Đúng một người vào được", 1, results.count { it.isSuccess })
+            // BUG-12: người chậm hơn phải thấy "Kèo đã đủ người", không phải "Bạn không có quyền làm việc này"
+            val loser = results.single { it.isFailure }.exceptionOrNull()
+            val loserError = generateSequence(loser) { it.cause }.filterIsInstance<AppException>().firstOrNull()
+            assertEquals("Câu báo cho người chậm hơn", R.string.error_keo_full, loserError?.messageRes)
             assertEquals(2, host.memberCount(keoId))
             val joined = host.keoRef(keoId).collection(FirestorePaths.MEMBERS).get(Source.SERVER).await().size()
             assertEquals("Số document thành viên phải khớp memberCount", 2, joined)
