@@ -193,7 +193,14 @@ class LobbyFragment : Fragment(R.layout.fragment_lobby) {
             getString(R.string.lobby_members_count, keo.members.size, keo.maxSlots)
         }
         binding.tvMinTrust.isVisible = keo.minTrust != null && !isCheckIn
-        keo.minTrust?.let { binding.tvMinTrust.text = getString(R.string.lobby_min_trust, it) }
+        keo.minTrust?.let { min ->
+            // Điểm của mình thấp hơn ngưỡng: ghi rõ cả hai con số để người dùng biết vì sao không xin vào được
+            binding.tvMinTrust.text = if (ui.primaryAction == PrimaryAction.TRUST_TOO_LOW && ui.myTrust != null) {
+                getString(R.string.lobby_min_trust_mine, min, ui.myTrust)
+            } else {
+                getString(R.string.lobby_min_trust, min)
+            }
+        }
         // Màn này vẽ lại mỗi giây (đồng hồ): chỉ tạo Adapter mới khi đổi chế độ, còn lại để DiffUtil cập nhật
         if (memberAdapter?.checkInMode != isCheckIn) {
             memberAdapter = MemberAdapter(checkInMode = isCheckIn).also { binding.rvMembers.adapter = it }

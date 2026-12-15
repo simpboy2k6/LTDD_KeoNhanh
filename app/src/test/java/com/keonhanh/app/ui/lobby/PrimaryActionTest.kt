@@ -18,6 +18,22 @@ class PrimaryActionTest {
     }
 
     @Test
+    fun `nguong uy tin - duoi nguong thi khoa nut xin vao`() {
+        assertEquals(PrimaryAction.TRUST_TOO_LOW, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 39))
+        assertEquals(false, PrimaryAction.TRUST_TOO_LOW.enabled)
+        // Bằng ngưỡng hoặc cao hơn thì xin vào được
+        assertEquals(PrimaryAction.REQUEST_JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 70))
+        assertEquals(PrimaryAction.REQUEST_JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = 85))
+        // Chưa tính xong điểm: vẫn hiện Xin vào, lúc bấm ViewModel kiểm lại
+        assertEquals(PrimaryAction.REQUEST_JOIN, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myTrust = null))
+        // Kèo không đặt ngưỡng: điểm thấp vẫn tham gia thẳng
+        assertEquals(PrimaryAction.JOIN, action(KeoStatus.OPEN, MyRole.NONE, myTrust = 10))
+        // Đã gửi yêu cầu từ trước thì vẫn hủy được, kèo đủ người thì vẫn là nút đủ người
+        assertEquals(PrimaryAction.CANCEL_REQUEST, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myState = MemberState.REQUESTED, myTrust = 39))
+        assertEquals(PrimaryAction.FULL, action(KeoStatus.FULL, MyRole.NONE, minTrust = 70, myTrust = 39))
+    }
+
+    @Test
     fun `dang mo - da xin vao thi cho huy yeu cau`() {
         assertEquals(PrimaryAction.CANCEL_REQUEST, action(KeoStatus.OPEN, MyRole.NONE, minTrust = 70, myState = MemberState.REQUESTED))
         // Kèo đủ người trong lúc chờ duyệt: vẫn hủy yêu cầu được
@@ -55,7 +71,7 @@ class PrimaryActionTest {
         }
     }
 
-    private fun action(status: KeoStatus, role: MyRole, minTrust: Int? = null, myState: MemberState? = null) =
+    private fun action(status: KeoStatus, role: MyRole, minTrust: Int? = null, myState: MemberState? = null, myTrust: Int? = null) =
         primaryActionFor(
             Keo(
                 id = "keo1", title = "Đá bóng", sport = Sport.SOCCER, place = "Sân", distanceKm = 0.0, time = "",
@@ -63,5 +79,6 @@ class PrimaryActionTest {
                 minTrust = minTrust, inviteCode = "BD7K2Q", status = status, myRole = role,
             ),
             myState,
+            myTrust,
         )
 }

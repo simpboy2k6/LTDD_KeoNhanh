@@ -16,6 +16,7 @@ import com.keonhanh.app.data.remote.MessageDoc
 import com.keonhanh.app.data.remote.formatClock
 import com.keonhanh.app.data.remote.toKeo
 import com.keonhanh.app.data.remote.toMessage
+import com.keonhanh.app.data.repository.AppException
 import com.keonhanh.app.data.repository.AuthRepository
 import com.keonhanh.app.data.repository.ChatRepository
 import com.keonhanh.app.data.repository.KeoRepository
@@ -61,6 +62,9 @@ enum class PrimaryAction(@StringRes val label: Int, val enabled: Boolean) {
     LOCKED_MEMBER(R.string.lobby_locked_member, false),
     CHECKING_IN(R.string.keo_checking_in, false),
     ENDED(R.string.lobby_ended, false),
+
+    /** Kèo có ngưỡng uy tín mà điểm của mình thấp hơn: không cho bấm "Xin vào". */
+    TRUST_TOO_LOW(R.string.lobby_trust_too_low, false),
 }
 
 /** Mọi thứ S15 cần vẽ, đã tính sẵn. */
@@ -83,6 +87,8 @@ data class LobbyUi(
     val checkInTime: String? = null,
     /** Khoảng cách tới điểm hẹn lúc mình check-in (mét); null nếu chưa check-in. */
     val checkInDistanceM: Int? = null,
+    /** Điểm uy tín của chính mình, chỉ tính khi kèo có ngưỡng; null khi chưa tính xong. */
+    val myTrust: Int? = null,
 )
 
 /** Việc chỉ xảy ra một lần (hiện Snackbar, đóng màn), khác với state được vẽ lại liên tục. */
@@ -159,6 +165,22 @@ class LobbyViewModel(
             }
         }
 
+    /**
+     * Điểm uy tín của chính mình, chỉ tính khi kèo có ngưỡng.
+     * Dùng để khóa nút "Xin vào" khi điểm thấp hơn ngưỡng (chặn trong app; Rules chưa chặn được
+     * vì điểm uy tín không lưu trên Firestore mà tính từ lịch sử kèo).
+     */
+    private val myTrust: Flow<Int?> = keo
+        .map { it.getOrNull()?.minTrust != null }
+        .distinctUntilChanged()
+        .transformLatest { hasThreshold ->
+            emit(null)
+            val uid = myUid
+            if (hasThreshold && uid != null) {
+                emit(calculateUserTrust(uid, userRepository, memberRepository, keoRepository))
+            }
+        }
+
     /** Tin mới nhất: chỉ nghe khi mình đã là thành viên, người ngoài không có quyền đọc chat. */
     private val latestMessage: Flow<MessageDoc?> = members
         .map { result -> result.getOrNull().orEmpty().any { it.uid == myUid && it.state == MemberState.JOINED } }
@@ -175,8 +197,8 @@ class LobbyViewModel(
         }
     }
 
-    private val trustBundle = combine(hostTrust, requestTrusts) { host, requests ->
-        host to requests
+    private val trustBundle = combine(hostTrust, requestTrusts, myTrust) { host, requests, mine ->
+        Triple(host, requests, mine)
     }
 
     val state: StateFlow<UiState<LobbyUi>> =
@@ -192,6 +214,7 @@ class LobbyViewModel(
                         members = membersResult.getOrNull().orEmpty(),
                         trust = trusts.first,
                         requestTrusts = trusts.second,
+                        myTrust = trusts.third,
                         latest = latest,
                         now = now,
                     ),
@@ -219,6 +242,8 @@ class LobbyViewModel(
                 memberRepository.join(keoId, uid, myDisplayName())
             }
             PrimaryAction.REQUEST_JOIN -> runAction(R.string.lobby_requested) { uid ->
+                // Kiểm lại lúc bấm: nút có thể hiện trước khi điểm uy tín tính xong
+                requireTrust(uid, ui.keo.minTrust, R.string.error_trust_too_low_request)
                 memberRepository.requestJoin(keoId, uid, myDisplayName())
             }
             PrimaryAction.LEAVE, PrimaryAction.CANCEL_REQUEST -> runAction(R.string.lobby_left) { uid ->
@@ -231,8 +256,12 @@ class LobbyViewModel(
         }
     }
 
-    /** Chủ kèo duyệt người xin vào (tạm thay cho S08). */
-    fun approve(uid: String) = runAction(R.string.lobby_approved) { memberRepository.approve(keoId, uid) }
+    /** Chủ kèo duyệt người xin vào (tạm thay cho S08). Người có uy tín thấp hơn ngưỡng thì không duyệt được. */
+    fun approve(uid: String) = runAction(R.string.lobby_approved) {
+        val minTrust = (state.value as? UiState.Success)?.data?.keo?.minTrust
+        requireTrust(uid, minTrust, R.string.error_trust_too_low_approve)
+        memberRepository.approve(keoId, uid)
+    }
 
     /** Chủ kèo từ chối người xin vào. */
     fun reject(uid: String) = runAction(R.string.lobby_rejected) { memberRepository.reject(keoId, uid) }
@@ -242,6 +271,7 @@ class LobbyViewModel(
         members: List<MemberDoc>,
         trust: Int?,
         requestTrusts: Map<String, Int>,
+        myTrust: Int?,
         latest: MessageDoc?,
         now: Long,
     ): LobbyUi {
@@ -251,7 +281,7 @@ class LobbyViewModel(
         return LobbyUi(
             keo = keo,
             myState = myState,
-            primaryAction = primaryActionFor(keo, myState),
+            primaryAction = primaryActionFor(keo, myState, myTrust),
             hostTrust = trust,
             deadlineProgress = deadlineProgress(doc, now),
             latestMessage = latest?.toMessage(myUid),
@@ -265,6 +295,7 @@ class LobbyViewModel(
             },
             checkInTime = myMember?.checkInAt?.let { formatClock(it) },
             checkInDistanceM = myMember?.checkInDistanceM,
+            myTrust = myTrust,
         )
     }
     fun checkIn(distanceM: Int) = runAction(R.string.checkin_success) { uid ->
@@ -276,6 +307,16 @@ class LobbyViewModel(
         val end = doc.deadlineAt.toDate().time
         if (end <= start) return 100
         return ((now - start) * 100 / (end - start)).coerceIn(0, 100).toInt()
+    }
+
+    /**
+     * Chặn trong app theo ngưỡng uy tín: điểm của [uid] thấp hơn [minTrust] thì báo lỗi [error] và dừng.
+     * Kèo không có ngưỡng, hoặc chưa tính được điểm (mất mạng), thì cho đi tiếp như cũ.
+     */
+    private suspend fun requireTrust(uid: String, minTrust: Int?, @StringRes error: Int) {
+        if (minTrust == null) return
+        val trust = calculateUserTrust(uid, userRepository, memberRepository, keoRepository) ?: return
+        if (trust < minTrust) throw AppException(error)
     }
 
     private suspend fun myDisplayName(): String =
@@ -318,12 +359,14 @@ class LobbyViewModel(
  * Bảng nút: trạng thái kèo (hàng) × vai trò của mình (cột).
  * Hàm thuần (không đụng Firestore, không đụng View) nên có unit test riêng: PrimaryActionTest.
  */
-internal fun primaryActionFor(keo: Keo, myState: MemberState?): PrimaryAction = when (keo.status) {
+internal fun primaryActionFor(keo: Keo, myState: MemberState?, myTrust: Int? = null): PrimaryAction = when (keo.status) {
     KeoStatus.OPEN, KeoStatus.FULL -> when {
         keo.myRole == MyRole.HOST -> PrimaryAction.CANCEL_KEO
         keo.myRole == MyRole.MEMBER -> PrimaryAction.LEAVE
         myState == MemberState.REQUESTED -> PrimaryAction.CANCEL_REQUEST
         keo.status == KeoStatus.FULL -> PrimaryAction.FULL
+        // Chưa tính xong điểm (null) thì vẫn hiện "Xin vào"; lúc bấm ViewModel kiểm lại
+        keo.minTrust != null && myTrust != null && myTrust < keo.minTrust -> PrimaryAction.TRUST_TOO_LOW
         keo.minTrust != null -> PrimaryAction.REQUEST_JOIN
         else -> PrimaryAction.JOIN
     }
