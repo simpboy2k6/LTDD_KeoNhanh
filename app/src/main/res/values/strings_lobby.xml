@@ -8,6 +8,12 @@
     <string name="lobby_members">Thành viên</string>
     <string name="lobby_members_count">%1$d/%2$d</string>
     <string name="lobby_min_trust">Yêu cầu uy tín ≥ %1$d%%</string>
+    <!-- Chặn theo ngưỡng uy tín (chặn trong app) -->
+    <!-- Ngắn gọn để vừa một dòng cạnh "Thành viên 1/7" -->
+    <string name="lobby_min_trust_mine">Uy tín ≥ %1$d%% · bạn %2$d%%</string>
+    <string name="lobby_trust_too_low">Uy tín chưa đủ ngưỡng</string>
+    <string name="error_trust_too_low_request">Uy tín của bạn thấp hơn ngưỡng của kèo nên chưa xin vào được</string>
+    <string name="error_trust_too_low_approve">Người này có uy tín thấp hơn ngưỡng của kèo, không duyệt được</string>
     <string name="lobby_chat_preview">Chat phòng chờ</string>
     <string name="lobby_join">Tham gia kèo</string>
     <string name="lobby_request_join">Xin vào</string>

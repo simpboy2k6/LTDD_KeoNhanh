@@ -2,6 +2,8 @@ package com.keonhanh.app.data.repository
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.keonhanh.app.R
 import com.keonhanh.app.data.model.KeoStatus
@@ -99,7 +101,7 @@ class FirestoreMemberRepository(
                 }
             }
 
-    override suspend fun join(keoId: String, uid: String, displayName: String) {
+    override suspend fun join(keoId: String, uid: String, displayName: String) = explainDenied(keoId) {
         firestore.runTransaction { tx ->
             val keo = tx.readKeo(keoId)
             if (tx.get(memberRef(keoId, uid)).exists()) throw AppException(R.string.error_already_member)
@@ -110,6 +112,7 @@ class FirestoreMemberRepository(
             tx.changeMemberCount(keoId, +1)
             null
         }.await()
+        Unit
     }
 
     override suspend fun requestJoin(keoId: String, uid: String, displayName: String) {
@@ -124,7 +127,7 @@ class FirestoreMemberRepository(
         }.await()
     }
 
-    override suspend fun approve(keoId: String, uid: String) {
+    override suspend fun approve(keoId: String, uid: String) = explainDenied(keoId) {
         firestore.runTransaction { tx ->
             val keo = tx.readKeo(keoId)
             val member = tx.get(memberRef(keoId, uid))
@@ -141,6 +144,7 @@ class FirestoreMemberRepository(
             tx.changeMemberCount(keoId, +1)
             null
         }.await()
+        Unit
     }
 
     override suspend fun reject(keoId: String, uid: String) {
@@ -176,6 +180,25 @@ class FirestoreMemberRepository(
     }
 
     // ---------- dùng chung trong các transaction ----------
+
+    /**
+     * BUG-12: hai người cùng giành chỗ cuối. Lệnh ghi của người chậm hơn tới server khi kèo đã đủ, và
+     * Security Rules từ chối (PERMISSION_DENIED) trước khi transaction kịp chạy lại, nên trước đây người đó
+     * thấy "Bạn không có quyền làm việc này". Gặp lỗi đó thì đọc lại kèo thẳng từ server để báo đúng lý do:
+     * đủ người thì "Kèo đã đủ người", đã chốt thì "Kèo đã chốt"; kèo vẫn mở thì giữ nguyên lỗi gốc.
+     */
+    private suspend fun <T> explainDenied(keoId: String, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            val keo = runCatching { keoRef(keoId).get(Source.SERVER).await().toKeoDoc() }.getOrNull() ?: throw e
+            when (keo.effectiveStatus()) {
+                KeoStatus.OPEN -> throw e
+                KeoStatus.FULL -> throw AppException(R.string.error_keo_full)
+                else -> throw AppException(R.string.error_keo_closed)
+            }
+        }
 
     private fun Transaction.readKeo(keoId: String): KeoDoc =
         get(keoRef(keoId)).toKeoDoc() ?: throw AppException(R.string.error_keo_not_found)

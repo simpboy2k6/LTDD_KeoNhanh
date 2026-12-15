@@ -10,6 +10,7 @@ import com.keonhanh.app.data.remote.MemberDoc
 import com.keonhanh.app.data.remote.MemberRole
 import com.keonhanh.app.data.remote.MemberState
 import com.keonhanh.app.data.remote.Membership
+import com.keonhanh.app.data.remote.retryOnPermissionDenied
 import com.keonhanh.app.data.repository.ChatRepository
 import com.keonhanh.app.data.repository.KeoRepository
 import com.keonhanh.app.data.repository.MemberRepository
@@ -107,6 +108,7 @@ class InAppNotifier(
     private suspend fun watchRequests(keoId: String, since: Long) {
         var known: Set<String>? = null
         memberRepository.observeMembers(keoId)
+            .retryOnPermissionDenied()
             .catch { Log.w(TAG, "Không nghe được thành viên kèo $keoId", it) }
             .collect { members ->
                 val requests = members.filter { it.state == MemberState.REQUESTED }
@@ -126,6 +128,8 @@ class InAppNotifier(
     private suspend fun watchChat(keoId: String, uid: String, since: Long) {
         var newestSeen = since
         chatRepository.observeLatestMessage(keoId)
+            // BUG-11: kèo vừa tạo, server chưa có dòng chủ kèo nên lần nghe đầu bị từ chối; chờ rồi nghe lại
+            .retryOnPermissionDenied()
             .catch { Log.w(TAG, "Không nghe được chat kèo $keoId", it) }
             .collect { message ->
                 val sentAt = message?.sentAt?.toDate()?.time ?: return@collect

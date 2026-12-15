@@ -67,7 +67,9 @@ suspend fun calculateUserTrust(
 ): Int? {
     val profile = userRepository.getUserProfile(uid).getOrNull()
     return try {
-        val memberships = memberRepository.observeMyMemberships(uid).first()
+        // Đọc MỘT LẦN (có mạng thì lấy từ server). Trước đây lấy lần phát đầu của listener, có thể là dữ liệu
+        // cũ trong bộ nhớ đệm của máy, nên cùng một người mà mỗi máy tính ra một điểm khác nhau (80% và 57%).
+        val memberships = memberRepository.getMyMemberships(uid)
         val myMembersMap = HashMap<String, MemberDoc>()
         val joinedKeoIds = ArrayList<String>()
 
